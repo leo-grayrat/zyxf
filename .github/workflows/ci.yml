@@ -78,7 +78,8 @@ jobs:
   browser-comparison:
     name: Browser comparison (${{ matrix.browser }})
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 supports Ubuntu 24.04; ubuntu-latest may change.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
