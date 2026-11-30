@@ -49,7 +49,7 @@
 ### 三处自有配色（改动时不要再扩散）
 - **导航菜单 `StaggeredMenu`**：开关按钮黑底白字（hover #1a1a1a + 双层投影 rgba(0,0,0,.25) 0 0 0 1px / rgba(0,0,0,.2) 0 2px 4px）；面板是白底（`--surface`），但强调色用紫 `--sm-accent` = #5227FF（社交标题与链接 hover）；账号操作图标分色——登录 #3fae6b（底 rgba(63,174,107,.12)）、退出 #d10d0d（底 rgba(209,13,13,.1)）。
 - **关于我们页**：直角 + 细边，配色自成一页（字体与全站同一支 OPPOSans，早期文档里的 DM Sans 已不存在，见 §4）。
-- **AI 搜索卡（`.rb-ai-card` / `.rb-ai-icon`，`index.css` 的 `--rb-ai-c1…c6` 与 `--rb-ai-rainbow`）**：`linear-gradient(100deg, #5227FF → #A64BFF → #FF3D9A → #FFB03D → #3DDC97 → #3D9AFF → #5227FF)`，`background-size: 300% 100%` + `rb-ai-flow` 6s 线性流动。三处用途：AI 图标自身的渐变填充（`RiSearchAiLine`，**透明底**——不做彩色底块，渐变 stop 引 `--rb-ai-c1/c3/c6` 紫→粉→蓝，小尺寸下橙/绿会显脏）、结果卡 1.5px 描边环、查找中卡片外溢的模糊泛光（`rb-ai-card__halo`，`blur(7px)` + `rb-ai-halo` 呼吸）。它是**刻意的例外**（参考效果的彩虹流光就是这样），别把这支渐变挪到别的组件上；牌面其余部分仍消费 token（卡片内层 `var(--surface)`、次级文字 `--ink-2`）。
+- **AI 搜索卡（`.rb-ai-card` / `.rb-ai-icon`，`index.css` 的 `--rb-ai-c1…c6` 与 `--rb-ai-rainbow`）**：`linear-gradient(100deg, #5227FF → #A64BFF → #FF3D9A → #FFB03D → #3DDC97 → #3D9AFF → #5227FF)`，`background-size: 300% 100%`，仅查找中启用 `rb-ai-flow` 6s 线性流动；结果/错误态保留静态渐变。三处用途：AI 图标自身的渐变填充（`RiSearchAiLine`，**透明底**——不做彩色底块，渐变 stop 引 `--rb-ai-c1/c3/c6` 紫→粉→蓝，小尺寸下橙/绿会显脏）、结果卡 1.5px 描边环、查找中卡片外溢的模糊泛光（`rb-ai-card__halo`，`blur(7px)` + `rb-ai-halo` 呼吸）。它是**刻意的例外**（参考效果的彩虹流光就是这样），别把这支渐变挪到别的组件上；牌面其余部分仍消费 token（卡片内层 `var(--surface)`、次级文字 `--ink-2`）。
 
 ### 中性色阶（Tailwind `slate` 被重映射为 Vercel 中性灰）
 | token | 值 | 用途 |
@@ -207,7 +207,7 @@
 ### 导航（`StaggeredMenu`，全尺寸通用）
 - 全站**没有 topbar**：导航开关钉在右上角（`top: 5px`），所有尺寸一致；点击向右滑出面板。面板宽 `clamp(240px, 30vw, 340px)`；`≤1100px` 时 `clamp(280px, 48vw, 340px)`；`≤640px` 时随一个 92% 宽的菜单头条（`left: 6.5%`）布局，面板 `clamp(240px, 78vw, 340px)`
 - 开关按钮：黑底白字、最小高 34px、**14px 圆角**、14px / 600（不是 50% 圆形，也不是白底）；hover #1a1a1a + 双层投影（见 §2 自有配色）
-- GitHub Star 按钮（`.sm-gh-star`，`GithubStarButton.jsx`）：**wrapper 直接子级**（不在面板内），absolute 终位 `left: calc(100% - var(--sm-panel-w) + 2em)`——面板宽抽成 `--sm-panel-w` 变量（面板 / 预层 / 按钮三处同源），与「资料库」等条目左缘对齐且断点自动同步；top 12px 与开关垂直持平；z-index 15（面板 10 之上、header 20 之下）。开合由菜单 gsap 时间线驱动：打开时从开关按钮下方**淡入并向左流出**（起点右缘与开关右缘重合，不从屏幕边缘进场），关闭时流回；关闭态 `opacity: 0` + `pointer-events: none` + `tabIndex: -1`。黑底胶囊 34px / 14px 圆角与开关成对，扫光 + 金星 hover 保留；star 数挂载时请求一次 GitHub API（模块缓存，失败则隐藏数字块）；**≤480px 紧凑形态**只显示图标 + 「GitHub」+ star 数（隐藏 Star on 前缀，媒体规则须放在各 display 规则之后）；在面板外但参与 click-outside 豁免（点击不收起菜单）。**图标 fill 必须直接写在 path 上**——`fill: currentColor` 以未解析关键字继承、在 path 自己的 color 上解析，祖先墨色染色规则会把它染黑（BUG-107/108/109 根因）
+- GitHub Star 按钮（`.sm-gh-star`，`GithubStarButton.jsx`）：**wrapper 直接子级**（不在面板内），absolute 终位 `left: calc(100% - var(--sm-panel-w) + 2em)`——面板宽抽成 `--sm-panel-w` 变量（面板 / 预层 / 按钮三处同源），与「资料库」等条目左缘对齐且断点自动同步；top 12px 与开关垂直持平；z-index 15（面板 10 之上、header 20 之下）。开合由菜单 data-open 状态驱动 CSS 位移与透明度过渡。黑底胶囊 34px / 14px 圆角与开关成对，扫光 + 金星 hover 保留；star 数首次打开菜单时请求 GitHub API（模块缓存，失败则隐藏数字块）；**≤480px 紧凑形态**只显示图标 + 「GitHub」+ star 数（隐藏 Star on 前缀，媒体规则须放在各 display 规则之后）；在面板外但参与 click-outside 豁免（点击不收起菜单）。**图标 fill 必须直接写在 path 上**——`fill: currentColor` 以未解析关键字继承、在 path 自己的 color 上解析，祖先墨色染色规则会把它染黑（BUG-107/108/109 根因）
 - 面板内容自上而下：主导航（资料库 / 统计面板 / 关于我们，14px / 600，**没有 active 态**）+ 社交渠道（Bilibili）+ 底部账号条
 - 面板**自身不滚动**（`overflow: hidden`）：滚动条与左右 `2em` 内边距都落在内层 `.sm-panel-inner`（`min-height: 0` 是它能滚的前提）。账号条是 `aside` 的直接子级、在滚动容器之外，所以列表滚动时它常驻贴底；放进滚动容器里则会被滚动条槽挤窄约 15px（实测 `cardRight` 短一截）
 - 账号条：**通栏贴底的矩形条**——宽 = 面板宽（`--sm-panel-w`）、左右下三边与面板边缘齐平、无圆角，底色沿用原胶囊的 `--field`；内容贴条的两端（头像左边距 = 图标组右边距 = `1rem`），不再跟着列表的 `2em` 内容栏。未登录时是中立条（图标头像 + 「未登录 / 游客」文案，头像为 34px 纯白圆底 `#ffffff`，暗色下回到 `--inset` 灰底——纯白配上被强制反转的浅色图标会看不见），点整条进登录；已登录显示用户名 + 角色，右侧两个图标操作——齿轮打开全局设置，另一个是登录 / 退出（配色见 §2）
@@ -216,6 +216,7 @@
 ### 知识图谱（右栏卡片）
 - 位置：`lg` 及以上固定在右栏（300px，右栏现在只放它一张卡片；图谱卡仍是固定 258px 高，下方留白待定，见 issue #70）；`lg` 以下整栏隐藏，不做内联回退
 - 头部条可经 chevron 收起为一条灰底胶囊（高度 360ms 过渡），收起时 globe / 全屏按钮隐藏，收起状态跨路由保留
+- 初始布局：200 个节点以上的图谱在 Web Worker 中执行原有 300 轮力导向计算；同一份树数据复用坐标缓存，关闭/收起时取消在途计算。Worker 无法启动时分批让出主线程。大图初始布局完成后不再自动重启残余动画，拖拽仍由独立模拟处理。
 - 力导向布局（d3-force）：节点半径按度数缩放 `2 + sqrt(degree) * 2.2`；文件夹实心 `var(--ink)`，文件 `var(--surface)` 填充 + `var(--line-strong)` 描边；当前文件夹多一圈外环（`r + 3`，`var(--ink)`，opacity .5）
 - ⚠️ 实现约束：局部子图每次都从 `fullGraph` 的**拷贝**构建、端点交回字符串 id —— d3-force 会就地改写传入对象（link 端点变节点对象、节点被写 x/y），共享 memo 里的对象会让「第二次进入同一处」的局部子图退化成单节点、度数也记到 `"[object Object]"` 上（BUG-98）
 - **局部视图**：当前文件夹 + 直接邻居；globe 按钮打开全库弹窗（最大 1200×85vh、圆角 14px、投影 rgba(0,0,0,.12) 0 16px 48px）
@@ -349,7 +350,7 @@
 ### 动效
 - **可逆的交互状态一律用 `transition`，不用 `@keyframes`**：keyframes 被打断时会跳回起点重来，transition 会就地折返。侧栏开合、排序指示器、图谱高度、浮层与菜单项都是「随时可能被反向点击」的状态动效。全仓 `transition*` 出现 113 处，而 `@keyframes` 只剩 6 个，且都是**非状态**动效：跑马灯与 AI 流光 / 泛光（常驻循环）、`fade-up`（登录 ↔ 注册切换时的表单入场，靠 `key` 重挂载触发）、Toast 的进出场（自动消失，不可逆）。
 - **缓动与时长统一走项目级 `EASE_COLLAPSE`**（`components/ui.js`，`cubic-bezier(0.22, 1, 0.36, 1)`），并且**必须内联下发**——不能拼成 `lg:duration-[${MS}ms]` 这类模板插值类名（Tailwind 静态扫描扫不到，动画静默退化成默认 150ms，BUG-94）。同理，`transition-property` 只在「需要过渡的那段时间」挂：它的初始值是 `all`，常驻会把不该动的属性也带上（BUG-112 的假入场）。
-- 唯一用 gsap 时间线的是 `StaggeredMenu` 的开合（预层与色带的历史问题见 BUG-107/108/109）；它的开关是「随时可反向点击」的典型，改这里要按上面两条复核。
+- `StaggeredMenu` 以 `data-open` 驱动可逆 CSS 过渡：保留色带与逐项入场，去除面板自身冗余模糊，支持减少动态效果的系统偏好。
 
 ## 6. 层级与投影
 
