@@ -104,15 +104,6 @@ export default function KnowledgeGraph({ currentId = 0, className = '', onFullCh
     () => localSubgraph(fullGraph.nodes, fullGraph.links, currentId),
     [fullGraph, currentId]
   );
-  // 全库弹窗用的拷贝与 currentId 解耦（IMPROVE-52）：拷贝只为防 d3-force 就地改写
-  // fullGraph，依赖 currentId 会让每次切目录都全库 spread 一遍。
-  const { fullNodes, fullLinks } = useMemo(
-    () => ({
-      fullNodes: fullGraph.nodes.map((n) => ({ ...n })),
-      fullLinks: fullGraph.links.map((l) => ({ ...l })),
-    }),
-    [fullGraph]
-  );
 
   const onNavigate = useCallback(
     (node) => {
@@ -125,7 +116,7 @@ export default function KnowledgeGraph({ currentId = 0, className = '', onFullCh
     [navigate]
   );
 
-  const empty = !loading && fullNodes.length <= 1;
+  const empty = !loading && fullGraph.nodes.length <= 1;
 
   // Let the parent (App) know when the enlarged dialog opens/closes so it can
   // hide the floating menu button while the dialog is up.
@@ -181,7 +172,8 @@ export default function KnowledgeGraph({ currentId = 0, className = '', onFullCh
       </PanelHeader>
       {/* 图谱内容区：高度动画收起/展开，下方对话卡片（flex-1）自然补位 */}
       <div
-        className="overflow-hidden transition-[height] duration-[360ms]"
+        inert={collapsed}
+        className="overflow-hidden transition-[height] duration-[360ms] motion-reduce:transition-none"
         style={{
           height: collapsed ? 0 : GRAPH_H,
           transitionTimingFunction: EASE_COLLAPSE,
@@ -198,6 +190,7 @@ export default function KnowledgeGraph({ currentId = 0, className = '', onFullCh
             currentId={currentId}
             onNavigate={onNavigate}
             height={GRAPH_H}
+            active={!collapsed}
           />
         )}
       </div>
@@ -220,8 +213,8 @@ export default function KnowledgeGraph({ currentId = 0, className = '', onFullCh
               <X className="h-5 w-5" />
             </button>
             <GraphCanvas
-              nodes={dialog === 'local' ? localNodes : fullNodes}
-              links={dialog === 'local' ? localLinks : fullLinks}
+              nodes={dialog === 'local' ? localNodes : fullGraph.nodes}
+              links={dialog === 'local' ? localLinks : fullGraph.links}
               currentId={currentId}
               onNavigate={onNavigate}
               height="100%"
@@ -245,7 +238,10 @@ export function buildDegrees(links) {
   return deg;
 }
 
-function GraphCanvas({ nodes, links, currentId, onNavigate, height }) {
+function GraphCanvas({ nodes: sourceNodes, links: sourceLinks, currentId, onNavigate, height, active = true }) {
+  // D3 owns mutable simulation objects; each canvas must have its own copies.
+  const nodes = useMemo(() => sourceNodes.map((node) => ({ ...node })), [sourceNodes]);
+  const links = useMemo(() => sourceLinks.map((link) => ({ ...link, source: endpointId(link.source), target: endpointId(link.target) })), [sourceLinks]);
   const svgRef = useRef(null);
   const simRef = useRef(null);
   const dragRef = useRef(null);
@@ -300,6 +296,7 @@ function GraphCanvas({ nodes, links, currentId, onNavigate, height }) {
   // (Re)build the simulation whenever the node set changes.
   useEffect(() => {
     simRef.current?.stop();
+    if (!active) return undefined;
     setView({ x: 0, y: 0, k: 1 });
     setHovered(null);
     linkElsRef.current = null;
@@ -363,13 +360,15 @@ function GraphCanvas({ nodes, links, currentId, onNavigate, height }) {
 
     return () => {
       sim.stop();
+      dragRef.current = null;
+      for (const node of nodes) { node.fx = null; node.fy = null; }
       // 解绑 tick（BUG-67）：只 stop 不摘监听时，旧模拟的回调仍在（节点集每次变化都重建
       // 一份 simulation），卸载后继续 setState、逐帧触发无意义重渲染。
       sim.on('tick', null);
       simRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodes, links, applyPositions]);
+  }, [nodes, links, applyPositions, active]);
 
   // Recompute neighbors when hovering.
   const onHover = useCallback(
