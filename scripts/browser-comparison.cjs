@@ -60,7 +60,8 @@ async function setup(browser,url,size,mobile=false,reducedMotion='no-preference'
   page.on('pageerror',e=>errors.push(e.message));
   return {ctx,page,errors,ready:async()=>{
     await page.goto(url,{waitUntil:'domcontentloaded'});
-    await page.locator('[data-glide-row]').first().waitFor();
+    page.setDefaultTimeout(10000);
+    await page.locator('main li[data-glide-row]').first().waitFor();
     await page.evaluate(()=>document.fonts.ready);
   }};
 }
@@ -113,7 +114,7 @@ async function desktop(browser,label,url,size,rep){
   let ctx,page,errors;
   try{
     const s=await setup(browser,url,size);({ctx,page,errors}=s);await s.ready();
-    const m=r.metrics,c=r.checks,toggle=page.locator('.sm-toggle'),rows=page.locator('[data-glide-row]');
+    const m=r.metrics,c=r.checks,toggle=page.locator('.sm-toggle'),rows=page.locator('main li[data-glide-row]');
     await measure(page,m,'firstMenu',async()=>{
       const start=Date.now();await toggle.click();await panelState(page,true);
       c.menuPanelMs=Date.now()-start;await page.waitForTimeout(1100);
@@ -126,6 +127,7 @@ async function desktop(browser,label,url,size,rep){
       await panelState(page,false);
     });
     c.rapidMenu=true;
+    console.log(tag+' menu OK; opening first folder');
     await rows.filter({hasText:'Course 001'}).click();
     await page.waitForURL('**/folder/1');
     await rows.filter({hasText:'fixture-00001.pdf'}).waitFor();
@@ -133,6 +135,7 @@ async function desktop(browser,label,url,size,rep){
       for(let i=0;i<50;i++)await rows.nth(i).hover({force:true});
       await page.waitForTimeout(250);
     });
+    console.log(tag+' hover complete; checking alignment');
     c.highlight=await rows.nth(49).evaluate(row=>{
       const bar=row.parentElement.querySelector(':scope > span[aria-hidden]');
       const a=row.getBoundingClientRect(),b=bar.getBoundingClientRect();
@@ -151,6 +154,7 @@ async function desktop(browser,label,url,size,rep){
       }
       await page.waitForTimeout(450);
     });
+    console.log(tag+' collapsed navigation complete');
     c.hiddenGraphNodes=await page.locator('.kg-graph g[data-node]').count();
     if(label==='candidate')assert.equal(c.hiddenGraphNodes,0,'hidden graph rendered new layout');
     await page.getByRole('button',{name:'展开图谱'}).click();
@@ -170,6 +174,7 @@ async function desktop(browser,label,url,size,rep){
       await page.getByRole('button',{name:'关闭',exact:true}).click();
       c.fullGraph=true;
     }
+    console.log(tag+' graph complete; testing search');
     await page.getByPlaceholder('搜索文字').filter({visible:true}).fill('fixture');
     await page.locator('.rb-ai-card--idle button').click();
     await page.locator('.rb-ai-card__halo').waitFor();
@@ -180,7 +185,7 @@ async function desktop(browser,label,url,size,rep){
     c.aiResult=true;
     if(rep===0)await shot(page,tag,'search');
     assert.deepEqual(errors,[],'uncaught browser errors');
-  }catch(e){r.failure=e.stack||String(e);if(page)await shot(page,tag,'failure').catch(()=>{});}
+  }catch(e){r.failure=e.stack||String(e);console.error(tag+' '+r.failure);if(page)await shot(page,tag,'failure').catch(()=>{});}
   finally{r.errors=errors||[];records.push(r);if(ctx)await ctx.close();}
 }
 async function mobile(browser,label,url,reducedMotion){
@@ -194,7 +199,7 @@ async function mobile(browser,label,url,reducedMotion){
     if(label==='candidate'&&reducedMotion==='reduce')assert.ok(r.checks.transition.split(',').every(s=>parseFloat(s)===0));
     await toggle.click();await panelState(page,false);r.checks.closed=true;
     assert.deepEqual(errors,[]);
-  }catch(e){r.failure=e.stack||String(e);if(page)await shot(page,tag,'failure').catch(()=>{});}
+  }catch(e){r.failure=e.stack||String(e);console.error(tag+' '+r.failure);if(page)await shot(page,tag,'failure').catch(()=>{});}
   finally{r.errors=errors||[];records.push(r);if(ctx)await ctx.close();}
 }
 (async()=>{
@@ -212,17 +217,18 @@ async function mobile(browser,label,url,reducedMotion){
   }finally{
     await browser.close();
     const summary={browser:kind,base:process.env.BASE_SHA,head:process.env.HEAD_SHA,records,medians:{}};
-    const lines=['# Browser comparison: '+kind,'','Synthetic fixture: 50 files per folder; full graph at 100/1000 only. rAF is a responsiveness proxy, not display FPS. Firefox may not expose Long Tasks API. No absolute FPS threshold.','','| Files | Revision | Samples | Menu panel ms | Hover p95 frame ms | Hidden navigation long tasks ms | Full graph long tasks ms |','|---:|---|---:|---:|---:|---:|---:|'];
+    const lines=['# Browser comparison: '+kind,'','Synthetic fixture: 50 files per folder; full graph at 100/1000 only. rAF is a responsiveness proxy, not display FPS. Firefox may not expose Long Tasks API. No absolute FPS threshold. Partial measurements from failed runs are diagnostic only, not valid paired results.','','| Files | Revision | Samples | Menu panel ms | Hover p95 frame ms | Hidden navigation long tasks ms | Full graph long tasks ms |','|---:|---|---:|---:|---:|---:|---:|'];
     for(const size of [100,1000,5000]){
       summary.medians[size]={};
       for(const label of Object.keys(versions)){
-        const rows=records.filter(r=>r.size===size&&r.label===label&&!r.failure);
+        const rows=records.filter(r=>r.size===size&&r.label===label);
+        const complete=rows.filter(r=>!r.failure).length;
         const metrics={};
-        for(const name of Object.keys(rows[0]?.metrics||{})){
+        for(const name of new Set(rows.flatMap(r=>Object.keys(r.metrics)))){
           metrics[name]={};
-          for(const key of Object.keys(rows[0].metrics[name]))metrics[name][key]=median(rows.map(r=>r.metrics[name]?.[key]));
+          for(const key of Object.keys(rows.find(r=>r.metrics[name]).metrics[name]))metrics[name][key]=median(rows.map(r=>r.metrics[name]?.[key]));
         }
-        const v={samples:rows.length,menuPanelMs:median(rows.map(r=>r.checks.menuPanelMs)),metrics};
+        const v={samples:complete,attempted:rows.length,menuPanelMs:median(rows.map(r=>r.checks.menuPanelMs)),metrics};
         summary.medians[size][label]=v;
         lines.push('| '+[size,label,v.samples,v.menuPanelMs,v.metrics.hover50?.p95FrameMs,v.metrics.collapsedNavigation?.longTaskMs,v.metrics.fullGraph?.longTaskMs].map(x=>x??'N/A').join(' | ')+' |');
       }
