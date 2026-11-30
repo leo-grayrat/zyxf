@@ -165,6 +165,9 @@ async function desktop(browser,label,url,size,rep){
     await page.getByRole('button',{name:'关闭',exact:true}).click();
     c.localGraph=true;
     if(size<=1000){
+      let workerStarts=0;
+      const onWorker=()=>workerStarts++;
+      page.on('worker',onWorker);
       await measure(page,m,'fullGraph',async()=>{
         await page.getByRole('button',{name:'查看全库图谱'}).click();
         await page.waitForFunction(n=>document.querySelectorAll('.kg-graph').length===2&&document.querySelectorAll('.kg-graph')[1].querySelectorAll('g[data-node]').length===n,size+Math.ceil(size/50)+1,{timeout:60000});
@@ -173,6 +176,15 @@ async function desktop(browser,label,url,size,rep){
       if(rep===0)await shot(page,tag,'graph');
       await page.getByRole('button',{name:'关闭',exact:true}).click();
       c.fullGraph=true;
+      c.fullGraphWorkers=workerStarts;
+      if(label==='candidate'&&size===1000)assert.ok(workerStarts>0,'large graph did not start a worker');
+      await measure(page,m,'reopenGraph',async()=>{
+        await page.getByRole('button',{name:'查看全库图谱'}).click();
+        await page.waitForFunction(n=>document.querySelectorAll('.kg-graph').length===2&&document.querySelectorAll('.kg-graph')[1].querySelectorAll('g[data-node]').length===n,size+Math.ceil(size/50)+1,{timeout:60000});
+      });
+      if(label==='candidate'&&size===1000)assert.equal(workerStarts,c.fullGraphWorkers,'reopening discarded cached layout');
+      await page.getByRole('button',{name:'关闭',exact:true}).click();
+      page.off('worker',onWorker);
     }
     console.log(tag+' graph complete; testing search');
     await page.getByPlaceholder('搜索文字').filter({visible:true}).fill('fixture');
@@ -217,7 +229,7 @@ async function mobile(browser,label,url,reducedMotion){
   }finally{
     await browser.close();
     const summary={browser:kind,base:process.env.BASE_SHA,head:process.env.HEAD_SHA,records,medians:{}};
-    const lines=['# Browser comparison: '+kind,'','Synthetic fixture: 50 files per folder; full graph at 100/1000 only. rAF is a responsiveness proxy, not display FPS. Firefox may not expose Long Tasks API. No absolute FPS threshold. Partial measurements from failed runs are diagnostic only, not valid paired results.','','| Files | Revision | Samples | Menu panel ms | Hover p95 frame ms | Hidden navigation long tasks ms | Full graph long tasks ms |','|---:|---|---:|---:|---:|---:|---:|'];
+    const lines=['# Browser comparison: '+kind,'','Synthetic fixture: 50 files per folder; full graph at 100/1000 only. rAF is a responsiveness proxy, not display FPS. Firefox may not expose Long Tasks API. No absolute FPS threshold. Partial measurements from failed runs are diagnostic only, not valid paired results.','','| Files | Revision | Samples | Menu panel ms | Hover p95 frame ms | Hidden navigation long tasks ms | Full graph long tasks ms | Reopen graph elapsed ms |','|---:|---|---:|---:|---:|---:|---:|---:|'];
     for(const size of [100,1000,5000]){
       summary.medians[size]={};
       for(const label of Object.keys(versions)){
@@ -230,7 +242,7 @@ async function mobile(browser,label,url,reducedMotion){
         }
         const v={samples:complete,attempted:rows.length,menuPanelMs:median(rows.map(r=>r.checks.menuPanelMs)),metrics};
         summary.medians[size][label]=v;
-        lines.push('| '+[size,label,v.samples,v.menuPanelMs,v.metrics.hover50?.p95FrameMs,v.metrics.collapsedNavigation?.longTaskMs,v.metrics.fullGraph?.longTaskMs].map(x=>x??'N/A').join(' | ')+' |');
+        lines.push('| '+[size,label,v.samples,v.menuPanelMs,v.metrics.hover50?.p95FrameMs,v.metrics.collapsedNavigation?.longTaskMs,v.metrics.fullGraph?.longTaskMs,v.metrics.reopenGraph?.elapsedMs].map(x=>x??'N/A').join(' | ')+' |');
       }
     }
     for(const r of records.filter(r=>r.failure))lines.push('','FAILED '+r.label+' '+(r.size||r.scenario)+': '+r.failure.split('\n')[0]);
