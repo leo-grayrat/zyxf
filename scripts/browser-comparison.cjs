@@ -261,14 +261,15 @@ async function integration(browser,url,mobileView=false){
     assert.equal(await lang.evaluate(el=>el.tagName),'SELECT');
     await lang.selectOption('en');
     await page.waitForFunction(()=>localStorage.getItem('zyxf_lang')==='en');
-    await lang.selectOption('zh');
-    await page.waitForFunction(()=>localStorage.getItem('zyxf_lang')==='zh');
+    await page.waitForFunction(()=>document.documentElement.lang.startsWith('en'));
+    await page.locator('.settings-card select.settings-lang-value').selectOption('zh');
+    await page.waitForFunction(()=>localStorage.getItem('zyxf_lang')==='zh' && document.documentElement.lang.startsWith('zh'));
     await shot(page,tag,'settings');
     if(!mobileView){
       await settings.getByRole('button',{name:'暗色',exact:true}).click();
       await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
       await shot(page,tag,'settings-dark');
-      await settings.getByRole('button',{name:'浅色',exact:true}).click();
+      await settings.getByRole('button',{name:'亮色',exact:true}).click();
     }
     for(let i=0;i<12;i++){
       await page.keyboard.press('Tab');
