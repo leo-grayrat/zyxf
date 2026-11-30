@@ -1,3 +1,4 @@
+import { createParser } from 'eventsource-parser';
 import axios from 'axios';
 import { getToken, clearToken } from './ui.js';
 import i18n from './i18n/index.js';
@@ -44,7 +45,7 @@ export async function getChatStatus() {
 }
 
 /**
- * AI 聊天（SSE 流式）。axios 不支持流式响应，用原生 fetch 逐行解析。
+ * AI 聊天（SSE 流式）。axios 不支持流式响应，用原生 fetch 与 SSE 事件解析器。
  * 事件回调：onDelta（文本增量）、onFiles（引用的文件列表）。
  * llm 为可选的客户端配置 { apiKey, baseUrl, model }（前端设置面板，自带 Key）。
  * 用 AbortSignal 中止；非 2xx 抛 Error（message 为后端中文提示）。
@@ -75,26 +76,30 @@ export async function chatStream(messages, { onDelta, onFiles, signal, llm } = {
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
-  let buffer = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let nl;
-    while ((nl = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, nl).trim();
-      buffer = buffer.slice(nl + 1);
-      if (!line.startsWith('data:')) continue;
+  let completed = false;
+  let reachedEof = false;
+  const parser = createParser({
+    onEvent({ data }) {
       let event;
-      try {
-        event = JSON.parse(line.slice(5).trim());
-      } catch {
-        continue;
-      }
+      try { event = JSON.parse(data); } catch { return; }
       if (event.type === 'delta') onDelta?.(event.text);
       else if (event.type === 'files') onFiles?.(event.files);
       else if (event.type === 'error') throw new Error(event.message || i18n.t('aiSearch.err'));
+      else if (event.type === 'done') completed = true;
+    },
+  });
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) { reachedEof = true; break; }
+      parser.feed(decoder.decode(value, { stream: true }));
     }
+    parser.feed(decoder.decode());
+    // The local server always emits complete SSE events, including done.
+    if (!completed) throw new Error(i18n.t('aiSearch.err'));
+  } finally {
+    if (!reachedEof) await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 }
 
@@ -203,11 +208,13 @@ export async function search(q, { signal } = {}) {
 }
 
 // Direct-to-OSS upload using a presigned PostObject policy.
-export async function uploadFile({ file, folderId, onProgress }) {
+export async function uploadFile({ file, folderId, onProgress, signal }) {
+  const control = { timeout: 30_000, signal };
   const { data: policy } = await api.post('/files/upload-url', {
     filename: file.name,
     folder_id: folderId || null,
-  });
+  }, control);
+  signal?.throwIfAborted();
 
   const form = new FormData();
   form.append('key', policy.key);
@@ -217,24 +224,50 @@ export async function uploadFile({ file, folderId, onProgress }) {
   form.append('signature', policy.signature);
   form.append('file', file);
 
-  await axios.post(policy.host, form, {
-    onUploadProgress: (e) => {
-      if (onProgress && e.total) onProgress(Math.round((e.loaded / e.total) * 100));
-    },
-  });
+  const idle = new AbortController();
+  const uploadSignal = signal ? AbortSignal.any([signal, idle.signal]) : idle.signal;
+  let timer;
+  const resetIdle = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => idle.abort(), 120_000);
+  };
+  const uncertain = e => Object.assign(new Error(e?.message || 'Upload outcome unknown'), { uploadUncertain: true, cause: e });
+  resetIdle();
+  try {
+    await axios.post(policy.host, form, {
+      signal: uploadSignal,
+      onUploadProgress: (e) => {
+        resetIdle();
+        if (onProgress && e.total) onProgress(Math.round((e.loaded / e.total) * 100));
+      },
+    });
+  } catch (e) {
+    // An explicit OSS rejection is retryable; a timeout/cancellation or
+    // ambiguous transport/server failure does not prove the object is absent.
+    const status = e?.response?.status;
+    if ([400, 401, 403, 404, 405, 409, 411, 413, 415, 422, 429].includes(status) && !uploadSignal.aborted) throw e;
+    throw uncertain(e);
+  } finally {
+    clearTimeout(timer);
+  }
 
   try {
+    signal?.throwIfAborted();
     const { data } = await api.post('/files', {
       name: file.name,
       oss_key: policy.key,
       size: file.size,
       folder_id: folderId || null,
       // 不上报 mime_type：服务端按扩展名派生为权威值（BUG-26）。
-    });
+    }, control);
     return data;
   } catch (e) {
-    // Attempt to clean up the orphaned OSS object so it doesn't waste storage.
-    api.post('/files/cleanup-upload', { oss_key: policy.key }).catch(() => {});
-    throw e;
+    // Only an explicit validation rejection establishes registration failure.
+    // On timeout/disconnect, the server may still commit; never delete on ambiguity.
+    if ([400, 401, 403, 404, 409, 415].includes(e?.response?.status)) {
+      api.post('/files/cleanup-upload', { oss_key: policy.key }, { timeout: 30_000 }).catch(() => {});
+      throw e;
+    }
+    throw uncertain(e);
   }
 }

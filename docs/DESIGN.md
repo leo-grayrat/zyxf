@@ -7,7 +7,7 @@
 > - **品牌标识**：`favicon.png` 与品牌名（仲英学辅资料库 / 仲英书院学业辅导中心 / 仲英学辅）逐字保留，不翻译、不改写。
 > - **文案语言**：简体中文 / English 双语，全部走 i18next 字典（`frontend/src/i18n/zh.js`、`en.js`）——**源码里不得硬编码中文**（`frontend/src/test/i18n.test.js` 强制）。品牌名、语言自身的名字（中文 / English）不翻译。
 > - **主题**：亮 / 暗 / 跟随系统三态，由 `useTheme()` 写 `<html data-theme>` 驱动 CSS 变量（`index.css` 的 `[data-theme='dark']`）。组件一律消费 token，因此**不需要为暗色另写样式**。
->   - 例外是**画在 canvas 上的第三方组件**：它们读不到 CSS 变量，必须把实际主题显式传进去。liveline 的坐标轴就是例子——写死 `theme="light"` 会让暗色下的轴文字变成深色叠深色（issue #77）。这类组件用 `useResolvedTheme()`（订阅 `<html data-theme>`，跨组件响应式）拿真实值，不要调用 `useTheme()`（每个调用点各持一份 state，设置里切主题不会通知它）。
+>   - Canvas 图表使用 `useResolvedTheme()` 响应主题，明确传递刻度和网格颜色。
 > - **设计理念「无界」**：边界不靠边框线，而靠**表面色深浅**、**留白**与**投影海拔**表达。CSS `border` 只在功能确有必要时出现（例如设置列表行、关于页分隔、搜索下拉底部状态行、文件预览头部、重命名输入框）。全站**没有 topbar**：导航是各尺寸共用的 StaggeredMenu 汉堡菜单，品牌 / 搜索 / 目录树住在左栏。
 
 ## 1. 视觉主题与氛围
@@ -49,7 +49,7 @@
 ### 三处自有配色（改动时不要再扩散）
 - **导航菜单 `StaggeredMenu`**：开关按钮黑底白字（hover #1a1a1a + 双层投影 rgba(0,0,0,.25) 0 0 0 1px / rgba(0,0,0,.2) 0 2px 4px）；面板是白底（`--surface`），但强调色用紫 `--sm-accent` = #5227FF（社交标题与链接 hover）；账号操作图标分色——登录 #3fae6b（底 rgba(63,174,107,.12)）、退出 #d10d0d（底 rgba(209,13,13,.1)）。
 - **关于我们页**：直角 + 细边，配色自成一页（字体与全站同一支 OPPOSans，早期文档里的 DM Sans 已不存在，见 §4）。
-- **AI 搜索卡（`.rb-ai-card` / `.rb-ai-icon`，`index.css` 的 `--rb-ai-c1…c6` 与 `--rb-ai-rainbow`）**：`linear-gradient(100deg, #5227FF → #A64BFF → #FF3D9A → #FFB03D → #3DDC97 → #3D9AFF → #5227FF)`，`background-size: 300% 100%` + `rb-ai-flow` 6s 线性流动。三处用途：AI 图标自身的渐变填充（`RiSearchAiLine`，**透明底**——不做彩色底块，渐变 stop 引 `--rb-ai-c1/c3/c6` 紫→粉→蓝，小尺寸下橙/绿会显脏）、结果卡 1.5px 描边环、查找中卡片外溢的模糊泛光（`rb-ai-card__halo`，`blur(7px)` + `rb-ai-halo` 呼吸）。它是**刻意的例外**（参考效果的彩虹流光就是这样），别把这支渐变挪到别的组件上；牌面其余部分仍消费 token（卡片内层 `var(--surface)`、次级文字 `--ink-2`）。
+- **AI 搜索卡（`.rb-ai-card` / `.rb-ai-icon`，`index.css` 的 `--rb-ai-c1…c6` 与 `--rb-ai-rainbow`）**：`linear-gradient(100deg, #5227FF → #A64BFF → #FF3D9A → #FFB03D → #3DDC97 → #3D9AFF → #5227FF)`，`background-size: 300% 100%`，仅查找中启用 `rb-ai-flow` 6s 线性流动；结果/错误态保留静态渐变。三处用途：AI 图标自身的渐变填充（`RiSearchAiLine`，**透明底**——不做彩色底块，渐变 stop 引 `--rb-ai-c1/c3/c6` 紫→粉→蓝，小尺寸下橙/绿会显脏）、结果卡 1.5px 描边环、查找中卡片外溢的模糊泛光（`rb-ai-card__halo`，`blur(7px)` + `rb-ai-halo` 呼吸）。它是**刻意的例外**（参考效果的彩虹流光就是这样），别把这支渐变挪到别的组件上；牌面其余部分仍消费 token（卡片内层 `var(--surface)`、次级文字 `--ink-2`）。
 
 ### 中性色阶（Tailwind `slate` 被重映射为 Vercel 中性灰）
 | token | 值 | 用途 |
@@ -96,7 +96,7 @@
 
 ### 字体
 - **主字体**：OPPO Sans（`@font-face` 名 `OPPOSans`，可变字重 100–900），回退栈 `-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Roboto, Arial, sans-serif`；`body/button/input/textarea/select` 统一继承，并开 `text-rendering: geometricPrecision` 与灰度抗锯齿。
-- **`'SF Mono'` 别名**：`index.css` 把 `'SF Mono'` 这个字体名指向同一份 OPPO 字体（与 `OPPOSans` 同样的常用/生僻两层声明）——liveline 图表内部硬编码 `"SF Mono", Menlo, monospace`，在 Windows 上不存在该族，别名后图表文字与应用一致。
+- `'SF Mono'` 别名是旧图表遗留，待字体样式专项清理。
 - **关于我们页**：字体与全站同一支 OPPOSans（早期文档写的 DM Sans / Google Fonts 已不在仓库里，`index.html` 也无外链字体）。它与资料库主页的调性差异只在**排版**：主标题 `font-light`（300）+ `clamp(1.8rem,3.2vw,2.8rem)`、直角 + 细边（见 §4）。
 - **等宽**：本项目未覆写 `fontFamily`，`font-mono` 就是 Tailwind 默认栈（Menlo / Monaco / Consolas / "Liberation Mono" / "Courier New"）。对话卡片删除后全站已无 `font-mono` 消费方（AI 消息的耗时计时器与行内 `code` 随卡片一并删除，见 §4），代码里的等宽意图统一由 `tabular-nums` 承担（见 §1）。
 - **OpenType**：全仓未启用任何 `liga`；`tabular-nums` 用在图表提示、度量数字与统计面板的列表数字上（`font-variant-numeric: tabular-nums`）。
@@ -165,7 +165,7 @@
 - **内嵌面板**（`rounded-control bg-inset`）：10px 圆角、#f7f8f9 底，用于今日曲线绘图区、类型分布等内嵌区
 - **卡片头部 `PanelHeader`**：`bg-field` 灰条 + `p-1.5`，标题 13px / 500，右侧图标按钮 24px / 圆角 6px + 收起 chevron；原由知识图谱与智能对话两张卡片共用，对话卡片迁入搜索候选框后只剩知识图谱一个消费方
 - **浏览页卡片**（文件列表 / 知识图谱）：`bg-surface rounded-[14px]`，**无边框无阴影**；卡片内部用 `PanelHeader` 灰条（文件列表用的是表头行）
-- **图表舞台**：`.insight-chart-stage` + `.insight-chart-cursor`（1px 竖线）+ `.insight-chart-tooltip`（圆角 10px、11px 文字、`min-width: 132px`、双层投影）；liveline 自带的悬浮气泡被 CSS 隐藏，只用自绘提示
+- **图表舞台**：日统计使用 Chart.js 的真实日数据、零基线、原生提示框与无动画更新；热力图继续使用共享提示组件。
 
 ### 文件列表（资料库中列）
 - **表头行**：`bg-field`（#efefef）灰底、12px、文字被 `.rb-table-heading` 强制为 `var(--ink)`；窄屏隐藏（`hidden sm:flex`）
@@ -207,7 +207,7 @@
 ### 导航（`StaggeredMenu`，全尺寸通用）
 - 全站**没有 topbar**：导航开关钉在右上角（`top: 5px`），所有尺寸一致；点击向右滑出面板。面板宽 `clamp(240px, 30vw, 340px)`；`≤1100px` 时 `clamp(280px, 48vw, 340px)`；`≤640px` 时随一个 92% 宽的菜单头条（`left: 6.5%`）布局，面板 `clamp(240px, 78vw, 340px)`
 - 开关按钮：黑底白字、最小高 34px、**14px 圆角**、14px / 600（不是 50% 圆形，也不是白底）；hover #1a1a1a + 双层投影（见 §2 自有配色）
-- GitHub Star 按钮（`.sm-gh-star`，`GithubStarButton.jsx`）：**wrapper 直接子级**（不在面板内），absolute 终位 `left: calc(100% - var(--sm-panel-w) + 2em)`——面板宽抽成 `--sm-panel-w` 变量（面板 / 预层 / 按钮三处同源），与「资料库」等条目左缘对齐且断点自动同步；top 12px 与开关垂直持平；z-index 15（面板 10 之上、header 20 之下）。开合由菜单 gsap 时间线驱动：打开时从开关按钮下方**淡入并向左流出**（起点右缘与开关右缘重合，不从屏幕边缘进场），关闭时流回；关闭态 `opacity: 0` + `pointer-events: none` + `tabIndex: -1`。黑底胶囊 34px / 14px 圆角与开关成对，扫光 + 金星 hover 保留；star 数挂载时请求一次 GitHub API（模块缓存，失败则隐藏数字块）；**≤480px 紧凑形态**只显示图标 + 「GitHub」+ star 数（隐藏 Star on 前缀，媒体规则须放在各 display 规则之后）；在面板外但参与 click-outside 豁免（点击不收起菜单）。**图标 fill 必须直接写在 path 上**——`fill: currentColor` 以未解析关键字继承、在 path 自己的 color 上解析，祖先墨色染色规则会把它染黑（BUG-107/108/109 根因）
+- GitHub Star 按钮（`.sm-gh-star`，`GithubStarButton.jsx`）：**wrapper 直接子级**（不在面板内），absolute 终位 `left: calc(100% - var(--sm-panel-w) + 2em)`——面板宽抽成 `--sm-panel-w` 变量（面板 / 预层 / 按钮三处同源），与「资料库」等条目左缘对齐且断点自动同步；top 12px 与开关垂直持平；z-index 15（面板 10 之上、header 20 之下）。开合由菜单 data-open 状态驱动 CSS 位移与透明度过渡。黑底胶囊 34px / 14px 圆角与开关成对，扫光 + 金星 hover 保留；star 数首次打开菜单时请求 GitHub API（模块缓存，失败则隐藏数字块）；**≤480px 紧凑形态**只显示图标 + 「GitHub」+ star 数（隐藏 Star on 前缀，媒体规则须放在各 display 规则之后）；在面板外但参与 click-outside 豁免（点击不收起菜单）。**图标 fill 必须直接写在 path 上**——`fill: currentColor` 以未解析关键字继承、在 path 自己的 color 上解析，祖先墨色染色规则会把它染黑（BUG-107/108/109 根因）
 - 面板内容自上而下：主导航（资料库 / 统计面板 / 关于我们，14px / 600，**没有 active 态**）+ 社交渠道（Bilibili）+ 底部账号条
 - 面板**自身不滚动**（`overflow: hidden`）：滚动条与左右 `2em` 内边距都落在内层 `.sm-panel-inner`（`min-height: 0` 是它能滚的前提）。账号条是 `aside` 的直接子级、在滚动容器之外，所以列表滚动时它常驻贴底；放进滚动容器里则会被滚动条槽挤窄约 15px（实测 `cardRight` 短一截）
 - 账号条：**通栏贴底的矩形条**——宽 = 面板宽（`--sm-panel-w`）、左右下三边与面板边缘齐平、无圆角，底色沿用原胶囊的 `--field`；内容贴条的两端（头像左边距 = 图标组右边距 = `1rem`），不再跟着列表的 `2em` 内容栏。未登录时是中立条（图标头像 + 「未登录 / 游客」文案，头像为 34px 纯白圆底 `#ffffff`，暗色下回到 `--inset` 灰底——纯白配上被强制反转的浅色图标会看不见），点整条进登录；已登录显示用户名 + 角色，右侧两个图标操作——齿轮打开全局设置，另一个是登录 / 退出（配色见 §2）
@@ -216,6 +216,7 @@
 ### 知识图谱（右栏卡片）
 - 位置：`lg` 及以上固定在右栏（300px，右栏现在只放它一张卡片；图谱卡仍是固定 258px 高，下方留白待定，见 issue #70）；`lg` 以下整栏隐藏，不做内联回退
 - 头部条可经 chevron 收起为一条灰底胶囊（高度 360ms 过渡），收起时 globe / 全屏按钮隐藏，收起状态跨路由保留
+- 初始布局：200 个节点以上的图谱在 Web Worker 中执行原有 300 轮力导向计算；同一份树数据复用坐标缓存，关闭/收起时取消在途计算。Worker 无法启动时分批让出主线程。大图初始布局完成后不再自动重启残余动画，拖拽仍由独立模拟处理。
 - 力导向布局（d3-force）：节点半径按度数缩放 `2 + sqrt(degree) * 2.2`；文件夹实心 `var(--ink)`，文件 `var(--surface)` 填充 + `var(--line-strong)` 描边；当前文件夹多一圈外环（`r + 3`，`var(--ink)`，opacity .5）
 - ⚠️ 实现约束：局部子图每次都从 `fullGraph` 的**拷贝**构建、端点交回字符串 id —— d3-force 会就地改写传入对象（link 端点变节点对象、节点被写 x/y），共享 memo 里的对象会让「第二次进入同一处」的局部子图退化成单节点、度数也记到 `"[object Object]"` 上（BUG-98）
 - **局部视图**：当前文件夹 + 直接邻居；globe 按钮打开全库弹窗（最大 1200×85vh、圆角 14px、投影 rgba(0,0,0,.12) 0 16px 48px）
@@ -238,7 +239,7 @@
 - **AI 搜索配置（内容区右栏）**：顶部是**配置来源二选一**（自绘 radio，纵向排列：「使用服务器配置」/「使用自定义配置」；未选 1px `--line-strong` 环，选中 `--ink` 环 + 实心点；选中只换颜色不改字重，避免文字跳动）。选服务器配置时**整块隐藏四个字段**，只显示 server 提示
 - **字段顺序**：API 地址 → API 协议 → API Key → 模型；分组靠留白（块间距 20px / 字段间距 14px / 标签到输入框 6px），不套底色块；**除 API 地址给通用示例 `https://api.example.com/v1` 外，其余字段不给占位文字**（占位易被误读成已填值）
 - **保存校验**：选「自定义配置」时，API 地址 / API Key / 模型**三项 trim 后都非空**才写入 localStorage——半份配置 `useAiSearch` 根本不会下发，存下来等于没配置（口径与 `modeOf` / `hasClientCfg` 一致）。**校验只在提交时开始**：打开弹窗、刚切到自定义配置时都不标红、不提示；点过「保存」而仍缺项时，**不写存储**，表单下方出现一行 `--red` 提示（`role="alert"`）、缺的字段标签标红（`aria-invalid` + `aria-describedby` 指回该提示），标红随填写实时收敛、三项补齐即自动消失，切换配置来源则整体撤回。协议有默认值，不参与校验；「使用服务器配置」下保存 = 清掉本地存储，不受校验影响
-- **输入框 / 下拉**：浅灰底 #F5F5F5（暗色 `var(--field)`）、无细线描边、**聚焦也不加光晕 / 描边**；协议用**自绘下拉**（触发按钮 + Level 3 浮层，与「外观」页语言下拉共用 `.settings-popover` / `.settings-popover-option`；**不用原生 `<select>`**，它的 option 列表由系统绘制，跟不上暗色与无界风格）。字段容器用 `div` 而非 `label`——否则 label 会把点击转发给触发器，让整行都可点；命名靠触发器的 `aria-label`
+- **输入框 / 下拉**：保留灰底与主题变量。语言及协议共享原生 select，选项由系统绘制，保留键盘、焦点与触屏选择能力；焦点环清晰可见。
 - **协议名用官方叫法**：`OpenAI Chat Completions` / `OpenAI Responses` / `Anthropic Messages`，与 id `openai-completions` / `openai-responses` / `anthropic-messages` 一一对应
 - **操作条 `.settings-actions`**：右栏**底部固定条**（在滚动区之外，钉在右下角），次级 `rb-btn-ghost`（圆角对齐 14px）+ 主 `rb-btn-dark`；「保存」在服务器配置下会清掉本地存储，「恢复默认设置」= 回到服务器配置 + 清空
 - 配置存 localStorage，请求时随 body 下发覆盖服务端 env（服务端已配置时不再下发用户 Key）
@@ -349,7 +350,7 @@
 ### 动效
 - **可逆的交互状态一律用 `transition`，不用 `@keyframes`**：keyframes 被打断时会跳回起点重来，transition 会就地折返。侧栏开合、排序指示器、图谱高度、浮层与菜单项都是「随时可能被反向点击」的状态动效。全仓 `transition*` 出现 113 处，而 `@keyframes` 只剩 6 个，且都是**非状态**动效：跑马灯与 AI 流光 / 泛光（常驻循环）、`fade-up`（登录 ↔ 注册切换时的表单入场，靠 `key` 重挂载触发）、Toast 的进出场（自动消失，不可逆）。
 - **缓动与时长统一走项目级 `EASE_COLLAPSE`**（`components/ui.js`，`cubic-bezier(0.22, 1, 0.36, 1)`），并且**必须内联下发**——不能拼成 `lg:duration-[${MS}ms]` 这类模板插值类名（Tailwind 静态扫描扫不到，动画静默退化成默认 150ms，BUG-94）。同理，`transition-property` 只在「需要过渡的那段时间」挂：它的初始值是 `all`，常驻会把不该动的属性也带上（BUG-112 的假入场）。
-- 唯一用 gsap 时间线的是 `StaggeredMenu` 的开合（预层与色带的历史问题见 BUG-107/108/109）；它的开关是「随时可反向点击」的典型，改这里要按上面两条复核。
+- `StaggeredMenu` 以 `data-open` 驱动可逆 CSS 过渡：保留色带与逐项入场，去除面板自身冗余模糊，支持减少动态效果的系统偏好。
 
 ## 6. 层级与投影
 
@@ -359,10 +360,10 @@
 | Inset（Level 1） | `--inset` #f7f8f9 底（`bg-inset`），无阴影 | 图表绘图区、今日曲线区、目录树激活项、聊天引用胶囊底 |
 | Card（Level 2） | `.rb-card` 四层栈（§2） | 上传 / 重命名弹窗；**Dashboard 与浏览页卡片是 `bg-surface` 无阴影**（无界） |
 | Raised（Level 2b） | `shadow-btn` | 提拉胶囊、刷新按钮、聊天引用胶囊、活跃分段项 |
-| Popover（Level 3） | 纯投影、**无任何描边 / 光晕**：rgba(0,0,0,.06) 0 4px 10px + rgba(0,0,0,.12) 0 12px 32px | 设置弹窗内的下拉浮层（`.settings-popover` / `.settings-popover-option`：语言菜单 `.settings-lang-menu`、协议下拉 `.settings-select-menu`） |
+| Popover（Level 3） | 纯投影、**无任何描边 / 光晕**：rgba(0,0,0,.06) 0 4px 10px + rgba(0,0,0,.12) 0 12px 32px | 其他自定义浮层；设置中的语言和协议使用原生 select |
 | Modal（Level 3） | 0 1px 2px rgba(0,0,0,.04) + 0 28px 64px -20px rgba(0,0,0,.28) | 设置弹窗卡片（16px 圆角）与「使用须知」卡片（520px / 14px 圆角）共用同一套浮起阴影 |
 | Input hairline | `var(--line-strong)` 0 0 0 1px，**聚焦态同款**（不加蓝色光晕） | 表单控件（CSS 里内联，不是 token） |
-| Focus（无障碍） | 2px solid hsla(212, 100%, 48%, 1) + 2px offset | 只给按钮 / 链接 / `[role=button]`；`input/textarea/select` 无聚焦效果（无界，见 §2 与 issue #56） |
+| Focus（无障碍） | 2px solid hsla(212, 100%, 48%, 1) + 2px offset | 按钮 / 链接 / `[role=button]` 与设置原生 `select`；其他输入框沿用现有样式（无界，见 §2 与 issue #56） |
 
 > 注：**有两处阴影不在本系统的 token 体系里**——`Toast` 的 rgba(149,157,165,.2) 0 8px 24px（沿用 uiverse 通知卡样式，主行 15px/700 也是三档字重之外的例外，见 §3）与 `FloatingPill` 的 Tailwind 默认 `shadow-md`。要用阴影请优先 `shadow-btn` / `.rb-card` / Level 3 那三套。
 >
@@ -384,11 +385,11 @@
 ### 禁止
 - **不要在源码里硬编码中文文案**——`test/i18n.test.js` 会失败；新增文案必须同时补 `zh.js` 与 `en.js`
 - 不要指望 `.app-theme` 里的 `bg-brand-*` 渲染成蓝色（已被全局改成 `var(--ink)`）；需要品牌蓝请用 `text-brand-*`
-- 不要给表单控件加焦点描边 / 光晕（无界：聚焦态 = 常驻态；可访问性权衡见 issue #56）
+- 其他表单控件沿用现有无界样式；设置原生 `select` 必须保留清晰焦点环（可访问性见 issue #56）
 - 不要把表单控件的 hairline 写成 `rgba(0,0,0,.08)`——那是 ghost 按钮的值，表单控件用的是 `var(--line-strong)`（rgba(23,23,23,.14)）
 - 不要给 Dashboard 卡片加阴影或描边（无界），也不要画全宽分割线
 - 不要在 Dashboard 之外随手引入新的强调色；彩色只允许出现在语义位（错误、文件族别、大小胶囊、类型分布）与 §2 记录的三处自有配色（导航菜单 / 关于我们页 / AI 搜索卡），别新增第四处
-- 不要用原生 `<select>` 做设置项下拉（跟不上暗色主题与无界风格），用 `.settings-popover`
+- 语言与协议使用原生 `<select>`，闭合控件适配主题，选项由系统绘制
 - 不要把主按钮做成 pill——胶囊只给徽章、建议 chip、分段控件与提拉按钮
 - 不要随手加 >0.1 不透明度的重投影：系统的海拔语汇只有 §6 那几套。现有带大投影的都是浮层 / 弹窗类（设置弹窗与使用须知的 64px 那层、图谱全屏的 48px、浮层与图表提示的 32px / 24px，以及历史遗留的 Toast 与 `FloatingPill`，见 §6 注）
 - 本项目没有营销截图区：关于页的案例图是唯一的图片场景（直角、无边框、无圆角），不要引入带边框 / 圆角的截图排版
@@ -423,12 +424,12 @@
 - 按钮圆角 **14px**（主 / 工具栏）、ghost 与表单控件默认 6px（登录页输入框 14px、设置弹窗输入框 10px）、卡片 `rounded-card` 12px、浏览页卡片 `rounded-[14px]`、内嵌面板 `rounded-control` 10px
 - 阴影：弹窗 `.rb-card` · 提拉胶囊 `shadow-btn` · 浮层 Level 3（§6）· Dashboard 卡片**无阴影**
 - 数据色：下载 `--accent` #3d9aff · 上传 `--orange` #f68f3c · 今日 / 错误 `--red` #ee5c61 · 存储 `--green` #3fae6b
-- 焦点环 hsla(212,100%,48%,1)，只给按钮 / 链接；表单控件聚焦无视觉
+- 焦点环 hsla(212,100%,48%,1)，按钮 / 链接与设置原生 select 保留清晰焦点
 
 ### 示例提示词（按本项目写）
 - 「做一个统计卡片：`rounded-card bg-surface p-3`，标题行 = 14px 彩色圆底徽章（`IconBadge`，内含 `size-2` 的 lucide 图标、`strokeWidth={3}`）+ 13px/600 标题（下载热力图那种紧凑标题行才用 12px/500），主数值 17px/600 + `tabular-nums`，绘图区 `rounded-control bg-inset`。」
 - 「做一个工具栏按钮：`rb-toolbar-btn`（34px 高、白底、`--ink-2` 文字、14px 圆角、13px/500），hover 叠 1px 环 + 2px 极浅投影。」
-- 「做一个设置项下拉：触发按钮 + `.settings-popover` 浮层（Level 3 双层投影、无描边），不用原生 `<select>`；选项 13px/500、圆角 8px、hover `bg-hover`。」
+- 「做一个设置项下拉：共享原生 `<select>`，保留主题样式、系统选项和键盘焦点环。」
 - 「做一个拖拽移动失败时浮现的错误胶囊（`FloatingPill`）：中性版是 `bg-black/5` + `black/10` 细边 + 全圆角；错误版换成语义红（`text-red` + #fef2f2 底 + #fecaca 边），约 4 秒后自动消失。」
 - 「做一个下载热力图卡片：GitHub 式周列 × 7 行、5 档蓝色 ramp（`var(--field)` → `var(--accent)`）、格子 12–22px / 间隙 5px、无边框白面板、标题行带蓝色徽章与「少 ▫▫▫▫▫ 多」图例、tooltip 在格子上方（顶部行翻到下方）。」
 
@@ -437,7 +438,7 @@
 2. 新增文案是否同时补了 `zh.js` 与 `en.js`，源码里没有硬编码中文？
 3. 暗色主题下是否仍然成立（是否只消费了 token，没写死 `#fff` / `#f5f5f5`）？
 4. 是否遵守无界：卡片没有描边 / 阴影，分隔靠留白与表面色，细线只用在该用的地方？
-5. 表单控件是否避免了聚焦描边 / 光晕？按钮 / 链接是否保留了 Focus Blue 焦点环？
+5. 按钮 / 链接与设置原生 select 是否保留了 Focus Blue 焦点环？其他控件是否沿用现有样式？
 6. 断点是否只用 640 / 768 / 1100（加必要的 `max-[480px]` 特例）？`lg` 以下是否有合理回退？
 7. 键盘与读屏：新交互元素是否可 Tab、有 `aria-label` / `aria-pressed`？
 8. 用 Tailwind 的任意值类名时，**不要用模板字符串插值拼类名**（Tailwind 静态扫描扫不到，样式会静默失效——现有 BUG-94 就是这么来的）。
@@ -445,3 +446,11 @@
 ---
 
 > 维护约定：本规范与代码必须保持一致（见 `AGENTS.md` §1）。改动影响颜色 / 字距 / 圆角 / 断点 / 组件外观时，请同步更新本文档；发现代码偏离规范或规范漏记的偏差，按 `AGENTS.md` §4 开 GitHub issue 而不在本文档里留吐槽。
+
+### 请求数据层
+
+`data/resource.js` 以 TanStack Query 管理缓存和请求生命周期，保留原 useResource 调用接口。普通缓存无人使用后 5 分钟回收，搜索不保留缓存，切换目录取消无人订阅的在途请求。保持原先的显式刷新、静默重取与不自动重试行为。
+
+### 模态行为
+
+预览、上传、确认、重命名、设置、使用须知与图谱共用原生 dialog 表面，通过 showModal 进入浏览器顶层；背景隔离、焦点管理由浏览器负责。现有遮罩和卡片样式保留，强制须知与提交中关闭限制由 dismissible 控制。真实键盘与焦点行为需浏览器验证。
