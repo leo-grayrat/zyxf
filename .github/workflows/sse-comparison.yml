@@ -1,0 +1,34 @@
+name: SSE comparison (experiment only)
+on:
+  push:
+    branches: [test/sse-parser-comparison]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.15
+      - run: npm ci --prefix experiments/sse --ignore-scripts --no-audit --no-fund
+      - name: Node comparison
+        run: node --expose-gc experiments/sse/node-run.mjs
+      - name: Install Worker toolchain
+        if: always()
+        run: npm ci --prefix worker --no-audit --no-fund
+      - name: Actual local workerd comparison (no deployment)
+        if: always()
+        run: |
+          worker/node_modules/.bin/esbuild experiments/sse/worker-entry.mjs --bundle --format=esm --platform=browser --outfile=experiments/sse/worker.bundle.mjs
+          node experiments/sse/worker-run.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sse-comparison
+          path: experiment-results/

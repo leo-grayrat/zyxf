@@ -1,0 +1,9 @@
+{
+  "name": "zyxf-sse-experiment",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "eventsource-parser": "3.0.6"
+  }
+}
