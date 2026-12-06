@@ -1,0 +1,2 @@
+import {correctness,commonInput,runCommon,measure} from './suite.mjs';
+export default {fetch(request){const u=new URL(request.url);const names=['A','B','D_standard','D_legacy'];if(u.pathname==='/checks')return Response.json(correctness(names));const label=u.searchParams.get('label');if(!names.includes(label))return new Response('invalid',{status:400});const input=commonInput();runCommon(label,input);return Response.json(measure(label,input,8));}};
