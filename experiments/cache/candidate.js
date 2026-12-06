@@ -66,6 +66,9 @@ export function useResource(key, fetcher, {
     queryFn: context => runFetch(key, fetcher, cache, context),
     enabled,
     refetchOnMount: revalidateOnMount === false ? false : 'always',
+    // A key change is an optional fetch in TanStack, not necessarily a mount.
+    // The upstream false policy uses cached data until explicit invalidation.
+    staleTime: revalidateOnMount === false ? Infinity : 0,
     gcTime: cache ? 5 * 60 * 1000 : 0,
   }, resourceClient);
 
