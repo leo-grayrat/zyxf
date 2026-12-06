@@ -2,7 +2,7 @@ import {createRequire} from 'node:module';
 import fs from 'node:fs';
 const require=createRequire(new URL('../../worker/package.json',import.meta.url));
 const {Miniflare}=require('miniflare');
-const mf=new Miniflare({modules:true,scriptPath:'experiments/sse/worker.bundle.mjs',compatibilityDate:'2026-11-01'});
+const mf=new Miniflare({workers:[{name:'sse-bench',modules:true,scriptPath:'experiments/sse/worker.bundle.mjs',compatibilityDate:'2026-11-01'}]});
 const names=['A','B','D_standard','D_legacy'],runs=[];
 try{
   const checks=await (await mf.dispatchFetch('http://local/checks')).json();

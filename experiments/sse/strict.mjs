@@ -70,6 +70,7 @@ export function createSseSplitter({ maxEventBytes = 256 * 1024, maxStreamBytes =
       // Compatibility with upstreams which omit the final blank separator.
       if (failed) rejectLimit();
       if(tolerateEOF) parser.feed('\n\n');
+      else if(previousCR) parser.feed('\n'); // complete an already received CR, not an extra blank event
       parser.reset();
       return drain();
     },
