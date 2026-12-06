@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+const dir='frontend';
+const p=JSON.parse(fs.readFileSync(dir+'/package.json','utf8'));
+const l=JSON.parse(fs.readFileSync(dir+'/package-lock.json','utf8'));
+const entries={"node_modules/@tanstack/query-core":{"version":"5.107.1","resolved":"https://registry.npmjs.org/@tanstack/query-core/-/query-core-5.107.1.tgz","integrity":"sha512-PSyAik11oQBEVOiVy5hjZWHmoUqOXqK1WYy4v55mcxozEfKaQgpUMsgnXhWjuESzSht8JfzqMS1m6M/9CpNgvg==","license":"MIT","funding":{"type":"github","url":"https://github.com/sponsors/tannerlinsley"}},"node_modules/@tanstack/react-query":{"version":"5.107.1","resolved":"https://registry.npmjs.org/@tanstack/react-query/-/react-query-5.107.1.tgz","integrity":"sha512-udCOOLp3ZAheUrIHLCe+ZZge6nr2ZUrGMSWcCuXsjY1Bf2JeeE09oxst97PILiCY6N8xo/7bIo3Hvz13zh06FA==","license":"MIT","dependencies":{"@tanstack/query-core":"5.107.1"},"funding":{"type":"github","url":"https://github.com/sponsors/tannerlinsley"},"peerDependencies":{"@types/react":"^18 || ^19","react":"^18 || ^19"},"peerDependenciesMeta":{"@types/react":{"optional":true}}}};
+p.dependencies['@tanstack/react-query']='5.107.1';l.packages[''].dependencies['@tanstack/react-query']='5.107.1';
+Object.assign(l.packages,entries);
+fs.writeFileSync(dir+'/package.json',JSON.stringify(p,null,2)+'\n');
+fs.writeFileSync(dir+'/package-lock.json',JSON.stringify(l,null,2)+'\n');
+fs.copyFileSync('experiments/cache/candidate.js',dir+'/src/data/resource.js');
