@@ -43,7 +43,8 @@ jobs:
             fi
           done
       - name: Install Chromium
-        run: "$RUNNER_TEMP/core-tools/node_modules/.bin/playwright" install --with-deps chromium
+        run: |
+          "$RUNNER_TEMP/core-tools/node_modules/.bin/playwright" install --with-deps chromium
       - name: Measure core paths
         env:
           PW_ROOT: ${{ runner.temp }}/core-tools
