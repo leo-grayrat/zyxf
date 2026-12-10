@@ -29,9 +29,9 @@ try{for(const t of cases)for(let rep=0;rep<t.rounds;rep++){
  for(const v of order){const ctx=await browser.newContext(),page=await ctx.newPage(),cdp=await ctx.newCDPSession(page);
   try{
    await cdp.send('Performance.enable');if(v.profile){await cdp.send('Profiler.enable');await cdp.send('Profiler.setSamplingInterval',{interval:100});}
-   const url='http://127.0.0.1:4173/'+v.variant+'.html?'+new URLSearchParams({mode:v.mode,gc:v.gc||'finite'});
+   const url='http://127.0.0.1:4173/'+v.variant+'.html?'+new URLSearchParams({mode:v.mode,gc:v.mode==='self'&&v.gc!=='infinite'?'ttl':v.gc||'finite'});
    // Self benchmark enables the same five-minute expiry as #64 unless infinite.
-   await page.goto(url+(v.mode==='self'&&v.gc!=='infinite'?'&gc=ttl':''));
+   await page.goto(url);
    await page.waitForFunction(()=>window.ready===true);
    await page.evaluate(n=>window.prepare(n),t.n);
    if(v.mode==='prebuilt')await page.evaluate(n=>window.preload(n),t.n);
