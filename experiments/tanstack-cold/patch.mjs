@@ -8,13 +8,13 @@ const utils=root+'/build/modern/utils.js',obs=root+'/build/modern/queryObserver.
 function replace(path,fn){const before=fs.readFileSync(path,'utf8'),after=fn(before);if(before===after)throw Error('no edit '+path);fs.writeFileSync(path,after);console.log('PATCH',mode,path);}
 if(mode==='keys'||mode==='both')replace(utils,s=>{
  const re=/if\s*\(\s*!b\s*\|\|\s*Object\.keys\(a\)\.length\s*!==\s*Object\.keys\(b\)\.length\s*\)\s*\{\s*return false;?\s*\}\s*for\s*\(const key of Object\.keys\(a\)\)\s*\{/;
- if(!re.test(s))throw Error('keys anchor missing');
+ if(!re.test(s)){const i=s.indexOf('function shallowEqualObjects');console.log('ACTUAL_KEYS_SOURCE',s.slice(Math.max(0,i),Math.max(0,i)+950));throw Error('keys anchor missing');}
  return s.replace(re,'if (!b) { return false; }\n  const keys = Object.keys(a);\n  if (keys.length !== Object.keys(b).length) { return false; }\n  for (const key of keys) {');
 });
 if(mode==='copy'||mode==='both')replace(obs,s=>{
  const a=/let newState = \{\s*\.\.\.state\s*\};?/;
  const b=/newState\.fetchStatus = ['"]idle['"];?/;
- if(!a.test(s)||!b.test(s))throw Error('copy anchor missing');
+ if(!a.test(s)||!b.test(s)){const i=s.indexOf('let newState');console.log('ACTUAL_STATE_SOURCE',s.slice(Math.max(0,i-100),Math.max(0,i)+1800));throw Error('copy anchor missing');}
  return s.replace(a,'let newState = state;').replace(b,'newState = { ...newState, fetchStatus: "idle" };');
 });
 if(mode==='probe')replace(utils,s=>{
