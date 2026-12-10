@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const rows=[];
 const A='2026-12-01T00:00:00.000Z',B='2026-12-02T00:00:00.000Z';
 for(const version of ['v5','v6']){
- const {QueryClient,hashKey}=await import('./built/'+version+'-original.mjs');
+ const {QueryClient,QueryCache,hashKey}=await import('./built/'+version+'-original.mjs');
  const variants=[
   {case:'top-level Date',keys:[['report',new Date(A)],['report',new Date(B)]],filter:['report',new Date(A)]},
   {case:'nested Date',keys:[['report',{day:new Date(A),region:'north'}],['report',{day:new Date(B),region:'north'}]],filter:['report',{day:new Date(A),region:'north'}]},
@@ -42,7 +42,22 @@ for(const version of ['v5','v6']){
   assert.deepEqual(calls,[0,0]);
   await client.invalidateQueries({queryKey:['report',new Date(A)]});
   const row={version,case:'active invalidation refetch',expected:[1,0],calls:[...calls]};rows.push(row);console.log('KEY_CASE '+JSON.stringify(row));
-  assert.equal(calls[0],1);
+  assert.deepEqual(calls,version==='v5'?[1,1]:[0,0]);
  }finally{unsub.forEach(f=>f());client.clear()}
+ if(version==='v6'){
+  for(const custom of [false,true]){
+   const equalityFn=(a,b)=>a===b||(a instanceof Date&&b instanceof Date&&a.getTime()===b.getTime());
+   const cache=new QueryCache(custom?{queryKey:{equalityFn}}:{});
+   const client=new QueryClient({queryCache:cache,defaultOptions:{queries:{gcTime:Infinity,staleTime:Infinity,retry:false}}});
+   const d=new Date(A);
+   client.setQueryData(['report',d],1);client.setQueryData(['report',new Date(B)],2);
+   const matches=key=>cache.findAll({queryKey:['report',key]}).map(q=>q.state.data);
+   try{
+    const row={version,case:custom?'custom Date equality':'default Date equality',sameReference:matches(d),newDateSameValue:matches(new Date(A)),differentDate:matches(new Date(B)),serializedString:matches(A)};
+    rows.push(row);console.log('KEY_CASE '+JSON.stringify(row));
+    assert.deepEqual(row.sameReference,[1]);assert.deepEqual(row.newDateSameValue,custom?[1]:[]);assert.deepEqual(row.differentDate,custom?[2]:[]);
+   }finally{client.clear()}
+  }
+ }
 }
 fs.mkdirSync('experiment-results',{recursive:true});fs.writeFileSync('experiment-results/key-matching.json',JSON.stringify(rows,null,2));
