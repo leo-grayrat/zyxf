@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {QueryClient,QueryObserver,CancelledError} from '@tanstack/query-core';
+import {QueryClient,QueryObserver,CancelledError,environmentManager} from '@tanstack/query-core';
+environmentManager.setIsServer(()=>false);
 const c=new QueryClient({defaultOptions:{queries:{gcTime:Infinity,retry:false,networkMode:'always'}}});
 function check(ctx){
  const desc=Object.getOwnPropertyDescriptor(ctx,'signal');

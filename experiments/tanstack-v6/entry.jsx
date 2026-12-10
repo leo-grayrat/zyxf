@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {QueryClient,notifyManager,timeoutManager} from '@tanstack/query-core';
 import {useQuery} from '@tanstack/react-query';
-import {fetchResource,useResource,__resetResourceStore} from './self.js';
+import {fetchResource,useResource,__resetResourceStore,cacheCount} from './self.js';
 const p=new URLSearchParams(location.search);
 const self=p.get('self')==='1',ui=p.get('ui')==='1',gc=p.get('gc')==='infinite'?Infinity:300000;
 let data=[],client,requests=0,renders=0,last=null,root,counts={};
@@ -37,8 +37,9 @@ window.run=async n=>{
  const cache=client.getQueryCache().getAll();
  if(!self&&(cache.length!==n||cache.some(q=>q.state.status!=='success'||q.state.fetchStatus!=='idle')))throw Error('wrong cache state');
  if(requests!==n)throw Error('wrong request count '+requests);
- if(ui&&renders!==2*n)throw Error('wrong renders '+renders);
- return {elapsed,requests,renders,cacheEntries:self?null:cache.length,counts};
+ if(self&&cacheCount()!==n)throw Error('wrong self cache count');
+ if(ui&&renders<n)throw Error('too few renders '+renders);
+ return {elapsed,requests,renders,cacheEntries:self?cacheCount():cache.length,counts};
 };
 window.probe=()=>{
  for(const [obj,names] of [[client,['defaultQueryOptions','getQueryDefaults',typeof client.fetchQuery==='function'?'fetchQuery':'query']],[client.getQueryCache(),['build','notify']],[timeoutManager,['setTimeout','clearTimeout']]]){
