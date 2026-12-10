@@ -1,4 +1,4 @@
-name: TanStack core notification investigation
+name: TanStack core key matching investigation
 on:
   push:
     branches: [test/tanstack-core-notify]
@@ -28,25 +28,19 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Build exact upstream and candidate
+      - name: Build exact upstream core
         run: |
           npm install --prefix "$RUNNER_TEMP/core-build" --no-save --no-audit --no-fund esbuild@0.25.12
           mkdir -p experiments/tanstack-core/built
           for ref in v5 v6; do
             "$RUNNER_TEMP/core-build/node_modules/.bin/esbuild" upstream-$ref/packages/query-core/src/index.ts --bundle --platform=node --format=esm --define:process.env.NODE_ENV='"production"' --outfile=experiments/tanstack-core/built/$ref-original.mjs
           done
-          node experiments/tanstack-core/patch.mjs
-          for ref in v5 v6; do
-            "$RUNNER_TEMP/core-build/node_modules/.bin/esbuild" upstream-$ref/packages/query-core/src/index.ts --bundle --platform=node --format=esm --define:process.env.NODE_ENV='"production"' --outfile=experiments/tanstack-core/built/$ref-candidate.mjs
-            git -C upstream-$ref diff > "$RUNNER_TEMP/$ref.patch"
-          done
-      - name: Verify notifications and measure tracking work
+      - name: Reproduce key matching behavior
         run: |
           mkdir -p experiment-results
-          cp "$RUNNER_TEMP/"*.patch experiment-results/
-          node --expose-gc experiments/tanstack-core/runner.mjs
+          node experiments/tanstack-core/key-matching.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: core-notify-results
+          name: core-key-matching-results
           path: experiment-results/
