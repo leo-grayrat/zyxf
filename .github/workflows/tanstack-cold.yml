@@ -1,0 +1,91 @@
+name: TanStack cold query layer costs
+on:
+  push:
+    branches: [test/tanstack-cold-path]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [layers, patch, probe]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Build fixed-version variants
+        run: |
+          cp experiments/cache/cache-bench.html experiments/cache/cache-bench.config.mjs frontend/
+          cp experiments/tanstack-cold/harness.jsx frontend/cache-bench.jsx
+          cp experiments/tanstack-cold/self.js frontend/src/data/resource.js
+          npm --prefix frontend ci --no-audit --no-fund
+          (cd frontend && npx vite build --config cache-bench.config.mjs --outDir dist-layer-self)
+          node experiments/cache/apply-candidate.mjs
+          cp experiments/tanstack-cold/library.js frontend/src/data/resource.js
+          npm --prefix frontend ci --no-audit --no-fund
+          (cd frontend && npx vite build --config cache-bench.config.mjs --outDir dist-layer-original)
+          core=frontend/node_modules/@tanstack/query-core/build/modern
+          cp "$core/utils.js" "$RUNNER_TEMP/utils.js"
+          cp "$core/queryObserver.js" "$RUNNER_TEMP/queryObserver.js"
+          for mode in keys copy both probe; do
+            cp "$RUNNER_TEMP/utils.js" "$core/utils.js"
+            cp "$RUNNER_TEMP/queryObserver.js" "$core/queryObserver.js"
+            node experiments/tanstack-cold/patch.mjs "$mode"
+            (cd frontend && npx vite build --config cache-bench.config.mjs --outDir "dist-layer-$mode")
+          done
+      - name: Install Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/zyxf-browser" --no-save --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/zyxf-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Measure
+        env:
+          PW_ROOT: ${{ runner.temp }}/zyxf-browser
+          GROUP: ${{ matrix.group }}
+        run: |
+          port=4173
+          for variant in self original keys copy both probe; do
+            python3 -m http.server "$port" --bind 127.0.0.1 --directory "frontend/dist-layer-$variant" &
+            port=$((port+1))
+          done
+          trap 'jobs -pr | xargs -r kill' EXIT
+          for port in $(seq 4173 4178); do
+            for i in $(seq 1 30); do
+              if curl -fsS "http://127.0.0.1:$port/cache-bench.html" >/dev/null; then break; fi
+              sleep 1
+            done
+          done
+          node experiments/tanstack-cold/browser.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: tanstack-cold-${{ matrix.group }}
+          path: experiment-results/
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Verify original and both changes
+        run: |
+          node experiments/cache/apply-candidate.mjs
+          cp experiments/cache-attribution/library.js frontend/src/data/resource.js
+          cp experiments/cache/contract.test.js frontend/src/test/resource-experiment.test.js
+          npm --prefix frontend ci --no-audit --no-fund
+          cp experiments/tanstack-cold/contract.mjs ./cold-contract.mjs
+          sed -i 's@../frontend/node_modules@./frontend/node_modules@g' cold-contract.mjs
+          node cold-contract.mjs original
+          node experiments/tanstack-cold/patch.mjs both
+          node cold-contract.mjs both
+          (cd frontend && CACHE_BENCH_SCHEDULER=micro npm test -- --reporter=dot)
