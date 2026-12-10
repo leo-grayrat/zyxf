@@ -1,0 +1,78 @@
+name: Cache performance attribution (experiment only)
+on:
+  push:
+    branches: [test/resource-performance-attribution]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [cold1000, cold5000, delayed, repeat]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Build benchmark variants
+        run: |
+          cp experiments/cache/cache-bench.html experiments/cache/cache-bench.config.mjs frontend/
+          cp experiments/cache-attribution/harness.jsx frontend/cache-bench.jsx
+          cp experiments/cache-attribution/self.js frontend/src/data/resource.js
+          npm --prefix frontend ci --no-audit --no-fund
+          (cd frontend && npx vite build --config cache-bench.config.mjs --outDir dist-cache-baseline)
+          node experiments/cache/apply-candidate.mjs
+          cp experiments/cache-attribution/library.js frontend/src/data/resource.js
+          npm --prefix frontend ci --no-audit --no-fund
+          node experiments/cache-attribution/source.mjs
+          (cd frontend && npx vite build --config cache-bench.config.mjs --outDir dist-cache-candidate)
+      - name: Install Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/zyxf-browser" --no-save --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/zyxf-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Measure
+        env:
+          PW_ROOT: ${{ runner.temp }}/zyxf-browser
+          GROUP: ${{ matrix.group }}
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory frontend/dist-cache-baseline &
+          python3 -m http.server 4174 --bind 127.0.0.1 --directory frontend/dist-cache-candidate &
+          trap 'jobs -pr | xargs -r kill' EXIT
+          for port in 4173 4174; do
+            for i in $(seq 1 30); do
+              if curl -fsS "http://127.0.0.1:$port/cache-bench.html" >/dev/null; then break; fi
+              sleep 1
+            done
+          done
+          node experiments/cache-attribution/browser.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: attribution-${{ matrix.group }}
+          path: experiment-results/
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Self with five-minute expiry
+        run: |
+          cp experiments/cache/contract.test.js frontend/src/test/resource-experiment.test.js
+          cp experiments/cache-attribution/self.js frontend/src/data/resource.js
+          npm --prefix frontend ci --no-audit --no-fund
+          (cd frontend && CACHE_BENCH_SELF_TTL=1 npm test -- --reporter=dot)
+      - name: Library with microtask scheduler
+        run: |
+          node experiments/cache/apply-candidate.mjs
+          cp experiments/cache-attribution/library.js frontend/src/data/resource.js
+          npm --prefix frontend ci --no-audit --no-fund
+          (cd frontend && CACHE_BENCH_SCHEDULER=micro npm test -- --reporter=dot)
