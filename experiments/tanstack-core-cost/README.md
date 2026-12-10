@@ -1,0 +1,3 @@
+# 纯核心请求路径开销（仅实验）
+承接 #64 的 24.7ms vs 70.8ms 差距；只测 QueryClient.fetchQuery 和自写 fetchResource，预构造同样的50文件响应，真实 Chromium，不渲染 React。固定 npm 5.107.1 的实际 TypeScript 源码，用 esbuild 同样构建全部变体。拆分直接 Promise、retryer、默认选项、缓存对象构建、预建 Query 后取数、完整取数；有限与无限回收比较。路径工作量不同，不直接相减为精确成本。额外 20,000 次采样用于定位，1000次探针单独计数。
+候选单独/组合：简单键哈希（v6已有类似优化）、空默认注册与无初始数据时跳过无用对象、仅存在 behavior 时为 fetchContext 安装 signal 属性、无监听者时跳过空通知/数组复制、Promise.withResolvers 替代等价 deferred 初始化（要求支持该API，纯探索，不是跨浏览器发布补丁）。独立契约验证成功事件、错误、取消、重试、初始数据、behavior signal、观察者、默认配置及哈希。无实际服务器或网络延迟，不修改生产代码，不提交上游。

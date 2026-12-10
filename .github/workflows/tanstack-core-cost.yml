@@ -1,0 +1,62 @@
+name: TanStack pure core cold-fetch investigation
+on:
+  push:
+    branches: [test/tanstack-core-cost]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [layers, profile, patches, probe]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Build the exact published core source
+        run: |
+          node experiments/cache/apply-candidate.mjs
+          npm --prefix frontend ci --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/core-tools" --no-save --no-audit --no-fund esbuild@0.25.12 playwright@1.56.1
+          cp experiments/tanstack-core-cost/entry.js experiments/tanstack-core-cost/contract.ts frontend/
+          cp experiments/tanstack-cold/self.js frontend/self.js
+          core=frontend/node_modules/@tanstack/query-core/src
+          cp -a "$core" "$RUNNER_TEMP/core-original"
+          mkdir -p core-dist
+          tool="$RUNNER_TEMP/core-tools/node_modules/.bin/esbuild"
+          for v in original hash defaults context notify promise all; do
+            rm -rf "$core"
+            cp -a "$RUNNER_TEMP/core-original" "$core"
+            if [ "$v" != original ]; then node experiments/tanstack-core-cost/patch.mjs "$v"; fi
+            "$tool" frontend/entry.js --bundle --platform=browser --format=esm --target=es2022 --define:process.env.NODE_ENV='"production"' --sourcemap --outfile="core-dist/$v.js"
+            printf '<!doctype html><html><body><script type="module" src="/%s.js"></script></body></html>' "$v" >"core-dist/$v.html"
+            if [ "${{ matrix.group }}" = patches ]; then
+              "$tool" frontend/contract.ts --bundle --platform=node --format=esm --target=node24 --define:process.env.NODE_ENV='"production"' --outfile="$RUNNER_TEMP/contract.mjs"
+              node "$RUNNER_TEMP/contract.mjs"
+            fi
+          done
+      - name: Install Chromium
+        run: "$RUNNER_TEMP/core-tools/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Measure core paths
+        env:
+          PW_ROOT: ${{ runner.temp }}/core-tools
+          GROUP: ${{ matrix.group }}
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory core-dist &
+          trap 'jobs -pr | xargs -r kill' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/original.html >/dev/null && break; sleep 1; done
+          node experiments/tanstack-core-cost/browser.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: core-cost-${{ matrix.group }}
+          path: |
+            experiment-results/
+            core-dist/*.map
