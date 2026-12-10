@@ -56,7 +56,7 @@ async function runActual(v,rep,test){
  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  try{
    await page.route('**/api/folders/**',async route=>{
-     const url=new URL(route.request().url);
+     const url=new URL(route.request().url());
      if(test.scenario==='graph'&&url.pathname.endsWith('/tree')){requests++;await route.fulfill({json:tree(test.n)});}
      else if(url.pathname.endsWith('/contents')){const sort=url.searchParams.get('sort');requests++;await route.fulfill({json:data(test.n,revision,sort)});}
      else await route.fulfill({status:404,body:'unexpected route'});
@@ -68,7 +68,9 @@ async function runActual(v,rep,test){
    const m0=await metrics(cdp);const start=performance.now();
    for(let i=1;i<=test.rounds;i++){
      revision=test.changed?i:0;const before=requests;
+     const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith(test.scenario==='graph'?'/tree':'/contents')&&r.ok());
      await page.evaluate(()=>window.actual.trigger());
+     await (await response).finished();
      for(let k=0;requests===before&&k<500;k++)await sleep(5);
      if(requests!==before+1)throw Error('expected one request: '+before+' -> '+requests);
      // route fulfillment and React updates complete before sampling; identical data may not rerender.
