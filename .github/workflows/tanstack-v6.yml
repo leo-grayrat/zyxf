@@ -1,0 +1,81 @@
+name: TanStack v5 and v6 cold path comparison
+on:
+  push:
+    branches: [test/tanstack-v6-comparison]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [core, ui, profile, probe]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TanStack/query
+          ref: 57aa55454629cf19508cf91aacb3f8e6408412fe
+          path: upstream-main
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TanStack/query
+          ref: c14ccc74b283ff9956f0fe3a9a7fdc88f48c83af
+          path: upstream-v6
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Build versions from fixed sources
+        run: |
+          node experiments/cache/apply-candidate.mjs
+          npm --prefix frontend ci --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/version-tools" --no-save --no-audit --no-fund esbuild@0.25.12 playwright@1.56.1
+          cp experiments/tanstack-v6/entry.jsx experiments/tanstack-v6/contract.ts frontend/
+          cp experiments/tanstack-cold/self.js frontend/self.js
+          mkdir -p version-dist
+          tool="$RUNNER_TEMP/version-tools/node_modules/.bin/esbuild"
+          for v in old main v6 v6-split; do
+            rm -rf frontend/bench-core frontend/bench-react
+            if [ "$v" = old ]; then
+              cp -a frontend/node_modules/@tanstack/query-core frontend/bench-core
+              cp -a frontend/node_modules/@tanstack/react-query frontend/bench-react
+            else
+              ref="$v"
+              if [ "$v" = v6-split ]; then ref=v6; fi
+              cp -a "upstream-$ref/packages/query-core" frontend/bench-core
+              cp -a "upstream-$ref/packages/react-query" frontend/bench-react
+            fi
+            if [ "$v" = v6-split ]; then node experiments/tanstack-v6/patch.mjs; fi
+            "$tool" frontend/entry.jsx --bundle --platform=browser --format=esm --target=es2022 --define:process.env.NODE_ENV='"production"' --alias:@tanstack/query-core=./frontend/bench-core/src/index.ts --alias:@tanstack/react-query=./frontend/bench-react/src/index.ts --sourcemap --outfile="version-dist/$v.js"
+            printf '<!doctype html><html><body><div id="root"></div><script type="module" src="/%s.js"></script></body></html>' "$v" >"version-dist/$v.html"
+            if [ "${{ matrix.group }}" = probe ] && [[ "$v" = v6* ]]; then
+              "$tool" frontend/contract.ts --bundle --platform=node --format=esm --target=node24 --define:process.env.NODE_ENV='"production"' --alias:@tanstack/query-core=./frontend/bench-core/src/index.ts --outfile="$RUNNER_TEMP/contract.mjs"
+              node "$RUNNER_TEMP/contract.mjs"
+            fi
+          done
+      - name: Install Chromium
+        run: |
+          "$RUNNER_TEMP/version-tools/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Compare versions
+        env:
+          PW_ROOT: ${{ runner.temp }}/version-tools
+          GROUP: ${{ matrix.group }}
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory version-dist &
+          trap 'jobs -pr | xargs -r kill' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/old.html >/dev/null && break; sleep 1; done
+          node experiments/tanstack-v6/browser.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: tanstack-versions-${{ matrix.group }}
+          path: |
+            experiment-results/
+            version-dist/*.map

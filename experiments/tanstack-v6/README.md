@@ -1,0 +1,3 @@
+# v5 / v6 与手写缓存直接对照（仅实验）
+此前 #60–65 实测均为 v5.107.1，v6 只是核对源码，未测性能。本实验补齐同 runner 直接对照：原 5.107.1 npm 源码、固定 main 57aa55454629cf19508cf91aacb3f8e6408412fe、固定 query-v6 c14ccc74b283ff9956f0fe3a9a7fdc88f48c83af（开发分支而非稳定发布）及仲英学辅手写缓存（#61 五分钟回收版）。同一 React 版本、Chromium、esbuild 生产构建、预生成50文件响应、无网络等待，v5 强制微任务、v6 保持默认。纯核心使用 v5 fetchQuery、v6 query；React 使用原生 useQuery，不使用原兼容层。5000个唯一键，有限和无限回收核心各9轮，React有限7轮；单独20000次CPU采样和1000次探针。记录请求数、缓存状态、组件渲染、主线程及循环耗时、GC后堆增量。
+候选 v6-split 只将普通/无限查询的 Object.defineProperties 改为两次 Object.defineProperty，保留两种属性描述符、getter 和取消语义。检查主动取消、最后观察者离开时读取/未读取 signal、无限查询及重试。未完成上游全量回归，不提交上游。不同 runner 的绝对值不横向比较。
