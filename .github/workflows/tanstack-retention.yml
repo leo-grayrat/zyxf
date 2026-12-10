@@ -1,0 +1,68 @@
+name: TanStack v6 retained query costs
+on:
+  push:
+    branches: [test/tanstack-v6-retention]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [core, ui, census]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TanStack/query
+          ref: c14ccc74b283ff9956f0fe3a9a7fdc88f48c83af
+          path: upstream-v6
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Build versions from fixed sources
+        run: |
+          node experiments/cache/apply-candidate.mjs
+          npm --prefix frontend ci --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/version-tools" --no-save --no-audit --no-fund esbuild@0.25.12 playwright@1.56.1
+          cp experiments/tanstack-retention/entry.jsx experiments/tanstack-retention/contract.ts frontend/
+          cp experiments/tanstack-cold/self.js frontend/self.js
+          mkdir -p version-dist
+          tool="$RUNNER_TEMP/version-tools/node_modules/.bin/esbuild"
+          for v in original defaults notify state all census; do
+            rm -rf frontend/bench-core frontend/bench-react
+            cp -a upstream-v6/packages/query-core frontend/bench-core
+            cp -a upstream-v6/packages/react-query frontend/bench-react
+            if [ "$v" != original ]; then node experiments/tanstack-retention/patch.mjs "$v"; fi
+            "$tool" frontend/entry.jsx --bundle --platform=browser --format=esm --target=es2022 --define:process.env.NODE_ENV='"production"' --alias:@tanstack/query-core=./frontend/bench-core/src/index.ts --alias:@tanstack/react-query=./frontend/bench-react/src/index.ts --sourcemap --outfile="version-dist/$v.js"
+            printf '<!doctype html><html><body><div id="root"></div><script type="module" src="/%s.js"></script></body></html>' "$v" >"version-dist/$v.html"
+            if [ "${{ matrix.group }}" = census ] && [ "$v" != census ]; then
+              "$tool" frontend/contract.ts --bundle --platform=node --format=esm --target=node24 --define:process.env.NODE_ENV='"production"' --alias:@tanstack/query-core=./frontend/bench-core/src/index.ts --outfile="$RUNNER_TEMP/contract.mjs"
+              node "$RUNNER_TEMP/contract.mjs"
+            fi
+          done
+      - name: Install Chromium
+        run: |
+          "$RUNNER_TEMP/version-tools/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Compare versions
+        env:
+          PW_ROOT: ${{ runner.temp }}/version-tools
+          GROUP: ${{ matrix.group }}
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory version-dist &
+          trap 'jobs -pr | xargs -r kill' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/original.html >/dev/null && break; sleep 1; done
+          node experiments/tanstack-retention/browser.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: tanstack-retention-${{ matrix.group }}
+          path: |
+            experiment-results/
+            version-dist/*.map
